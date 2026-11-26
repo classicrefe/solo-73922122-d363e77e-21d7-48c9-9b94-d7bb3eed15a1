@@ -156,3 +156,86 @@ describe('网页交互（jsdom 挂载真实构建产物）', () => {
     assert.ok(document.body.textContent?.includes('完工'), document.body.textContent ?? '');
   });
 });
+
+describe('网页交互：完工后补记瑕疵 → 退回 → 重新打开 → 补领', () => {
+  const defectInputs = (): HTMLInputElement[] =>
+    [...document.querySelectorAll('#defect-panel input[type=number]')] as HTMLInputElement[];
+
+  it('完工后仍显示瑕疵登记入口', () => {
+    assert.ok(document.getElementById('defect-panel'), '完工页应保留瑕疵登记面板');
+    assert.strictEqual(defectInputs().length, 4);
+  });
+
+  it('登记盖住已领 2# 位置的瑕疵，2# 列入退回清单并恢复待领', async () => {
+    // 2# 领自原板位置 (529,0) 的 300×200 区域；瑕疵 (600,10)-(620,30) 与它重叠。
+    const [x1, y1, x2, y2] = defectInputs();
+    setReactInput(win, x1, '600');
+    setReactInput(win, y1, '10');
+    setReactInput(win, x2, '620');
+    setReactInput(win, y2, '30');
+    await flush();
+    clickReact(win, button('登记瑕疵并处置'));
+    await flush(60);
+
+    const text = document.body.textContent!;
+    assert.ok(text.includes('退回清单'), text);
+    assert.ok(text.includes('2#'), text);
+    assert.ok(text.includes('恢复待领') || text.includes('工作台重新打开'), text);
+    // 完工被重新打开：回到工作台，板件 2# 待领。
+    assert.ok(text.includes('选板号与切向'), text);
+    assert.ok(!text.includes('全部 2 件板件均已领齐'), text);
+    // 退回清单按原余板号 + 板件号展示。
+    assert.ok(/原余板 #\d+/.test(text), text);
+  });
+
+  it('用另一块余板补出 300×200，重新领走 2# 并再次完工', async () => {
+    // 选 400×297 余板（原板位置 126,303），纵切修宽 300。
+    const boardSelect = document.querySelectorAll('select')[0] as HTMLSelectElement;
+    const target = [...boardSelect.options].find((o) => o.textContent?.includes('400 × 297'))!;
+    assert.ok(target, '补领用的 400×297 余板仍在');
+    setReactInput(win, boardSelect, target.value);
+    await flush();
+    clickReact(win, radio('纵切'));
+    await flush();
+    setReactInput(win, cutInput(), '300');
+    await flush();
+    clickReact(win, button('按实切更新余板'));
+    await flush();
+
+    // 300×297 条横切修高 200。
+    const sel2 = document.querySelectorAll('select')[0] as HTMLSelectElement;
+    setReactInput(
+      win,
+      sel2,
+      [...sel2.options].find((o) => o.textContent?.includes('300 × 297'))!.value,
+    );
+    await flush();
+    clickReact(win, radio('横切'));
+    await flush();
+    setReactInput(win, cutInput(), '200');
+    await flush();
+    clickReact(win, button('按实切更新余板'));
+    await flush();
+
+    const claimBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('领走 2#'));
+    assert.ok(claimBtn, '补出的 300×200 余板可领 2#');
+    clickReact(win, claimBtn!);
+    await flush(60);
+    assert.ok(document.body.textContent?.includes('完工'), document.body.textContent ?? '');
+  });
+
+  it('重复登记同一位置瑕疵不会重复退回', async () => {
+    const [x1, y1, x2, y2] = defectInputs();
+    setReactInput(win, x1, '600');
+    setReactInput(win, y1, '10');
+    setReactInput(win, x2, '630');
+    setReactInput(win, y2, '40');
+    await flush();
+    clickReact(win, button('登记瑕疵并处置'));
+    await flush(60);
+    const text = document.body.textContent!;
+    // 补领的 2# 位于别处 (126,303)，再次盖住旧位置不应退回它。
+    assert.ok(!text.includes('工作台重新打开'), text);
+    assert.ok(text.includes('全部 2 件板件均已领齐'), text);
+  });
+});

@@ -24,18 +24,61 @@ export interface Part {
   claimed: boolean;
 }
 
-/** 手头余板（矩形） */
+/**
+ * 手头余板（矩形）。
+ * x / y 为该余板左下角在原板坐标系中的位置（原点为原板左下角），
+ * 裁切后子板会继承实际位置，用于判断瑕疵与余板/已领板是否真正重叠。
+ */
 export interface Board {
   id: number;
   w: number;
   h: number;
+  x: number;
+  y: number;
+  /** 已因原板瑕疵停用：退出实切、领板与刻度计算 */
+  disabled: boolean;
+}
+
+/** 原板上的矩形瑕疵，坐标为整毫米，原点为原板左下角。 */
+export interface Defect {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** 一次领板留下的记录：板件在被领走时占据的原板矩形。 */
+export interface ClaimRecord {
+  id: number;
+  /** 原余板号（领走该板件时消耗的余板） */
+  boardId: number;
+  partId: number;
+  /** 板件号（名称） */
+  partName: string;
+  /** 板件所在原板矩形 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 已被瑕疵退回：该坏料停用，板件恢复待领 */
+  returned: boolean;
+  /** 触发退回的瑕疵编号 */
+  returnedBy?: number;
 }
 
 export interface AppState {
   kerf: number;
+  /** 原板尺寸（瑕疵坐标的合法范围） */
+  originalW: number;
+  originalH: number;
   boards: Board[];
   parts: Part[];
-  /** 操作流水（登记实切 / 领板） */
+  /** 已登记的矩形瑕疵 */
+  defects: Defect[];
+  /** 历次领板（含被瑕疵退回的坏料） */
+  claims: ClaimRecord[];
+  /** 操作流水（登记实切 / 领板 / 瑕疵处置） */
   log: LogEntry[];
   completed: boolean;
 }

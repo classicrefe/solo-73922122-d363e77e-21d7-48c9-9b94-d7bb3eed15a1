@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
+  activeBoards,
   adviseScales,
   applyCut,
   claimCandidates,
   claimPart,
+  disabledBoards,
   isStillFeasible,
+  registerDefect,
   remainingParts,
+  returnedClaims,
   type AppState,
 } from '../core/state';
 import type { CutDirection } from '../core/types';
@@ -18,15 +22,17 @@ interface Props {
 }
 
 export function Workshop({ state, onChange, onReset }: Props) {
+  const active = useMemo(() => activeBoards(state), [state]);
+  const disabled = useMemo(() => disabledBoards(state), [state]);
+  const returned = useMemo(() => returnedClaims(state), [state]);
   const remaining = remainingParts(state);
-  const [boardId, setBoardId] = useState<number | ''>(state.boards[0]?.id ?? '');
+  const [boardId, setBoardId] = useState<number | ''>(active[0]?.id ?? '');
   const [partIndex, setPartIndex] = useState<number | ''>(remaining[0]?.index ?? '');
   const [direction, setDirection] = useState<CutDirection>('V');
   const [actualS, setActualS] = useState('');
   const [actionError, setActionError] = useState('');
 
-  const selectedBoard =
-    state.boards.find((b) => b.id === boardId) ?? state.boards[0] ?? null;
+  const selectedBoard = active.find((b) => b.id === boardId) ?? active[0] ?? null;
   const selectedPart =
     remaining.find((r) => r.index === partIndex) ?? remaining[0] ?? null;
   const effectiveBoardId: number | '' = selectedBoard ? selectedBoard.id : '';
@@ -71,18 +77,31 @@ export function Workshop({ state, onChange, onReset }: Props) {
     }
   };
 
+  const defectPanel = (
+    <DefectPanel
+      state={state}
+      onChange={onChange}
+      returned={returned}
+      disabled={disabled}
+    />
+  );
+
   if (state.completed) {
     return (
-      <div className="card">
-        <div className="banner banner-done">
-          <strong>完工：</strong>全部 {state.parts.length} 件板件均已领齐，裁切任务结束。
+      <div className="workshop">
+        <div className="card">
+          <div className="banner banner-done">
+            <strong>完工：</strong>全部 {state.parts.length} 件板件均已领齐，裁切任务结束。
+          </div>
+          <p className="hint">若完工后才发现原板有瑕疵，可在下方补记；受损板件会自动恢复待领并重新打开工作台。</p>
+          <div className="row-actions">
+            <button className="btn" onClick={onReset}>
+              录入新任务
+            </button>
+          </div>
+          <LogPanel state={state} />
         </div>
-        <LogPanel state={state} />
-        <div className="row-actions">
-          <button className="btn" onClick={onReset}>
-            录入新任务
-          </button>
-        </div>
+        {defectPanel}
       </div>
     );
   }
@@ -108,19 +127,26 @@ export function Workshop({ state, onChange, onReset }: Props) {
           </div>
         )}
 
-        {state.boards.length === 0 && (
-          <div className="banner banner-warn">手头已无余板，却还有未领板件。只能录入新任务。</div>
+        {returned.length > 0 && (
+          <div className="banner banner-warn">
+            已有 <strong>{returned.length} 件</strong>已领板件因原板瑕疵被退回（{returned.map((c) => `${c.partName}`).join('、')}），
+            对应板件已恢复待领，请用其余可用余板补领。
+          </div>
         )}
 
-        {state.boards.length > 0 && (
+        {active.length === 0 && (
+          <div className="banner banner-warn">手头已无可用余板，却还有未领板件。只能录入新任务。</div>
+        )}
+
+        {active.length > 0 && (
           <>
         <div className="form-grid">
           <label>
             选择余板
             <select value={effectiveBoardId} onChange={(e) => setBoardId(Number(e.target.value))}>
-              {state.boards.map((b) => (
+              {active.map((b) => (
                 <option key={b.id} value={b.id}>
-                  余板 #{b.id}：{b.w} × {b.h} mm
+                  余板 #{b.id}：{b.w} × {b.h} mm（原板位置 {b.x},{b.y}）
                 </option>
               ))}
             </select>
@@ -161,6 +187,9 @@ export function Workshop({ state, onChange, onReset }: Props) {
             part={selectedPart.part}
             ranges={advice.ranges}
             actualS={actualS === '' ? null : parsedS}
+            defects={state.defects}
+            originalW={state.originalW}
+            originalH={state.originalH}
           />
         )}
 
@@ -208,7 +237,7 @@ export function Workshop({ state, onChange, onReset }: Props) {
       <div className="card">
         <h2>三、领板（尺寸相符的余板 → 指定板件）</h2>
         {candidates.length === 0 ? (
-          <p className="empty">当前没有与未领板件尺寸完全相符的余板（方向固定，不可旋转）。先裁切修出对应尺寸。</p>
+          <p className="empty">当前没有与未领板件尺寸完全相符的未停用余板（方向固定，不可旋转）。先裁切修出对应尺寸。</p>
         ) : (
           <table className="parts-table">
             <thead>
@@ -239,18 +268,32 @@ export function Workshop({ state, onChange, onReset }: Props) {
         )}
       </div>
 
+      {defectPanel}
+
       <div className="card">
         <h2>当前状态</h2>
         <div className="status-grid">
           <div>
-            <h3>手头余板（{state.boards.length} 块）</h3>
+            <h3>可用余板（{active.length} 块）</h3>
             <ul className="plain-list">
-              {state.boards.map((b) => (
+              {active.map((b) => (
                 <li key={b.id}>
-                  余板 #{b.id}：{b.w} × {b.h} mm
+                  余板 #{b.id}：{b.w} × {b.h} mm，原板位置 ({b.x},{b.y})
                 </li>
               ))}
             </ul>
+            {disabled.length > 0 && (
+              <>
+                <h3>瑕疵停用（{disabled.length} 块）</h3>
+                <ul className="plain-list">
+                  {disabled.map((b) => (
+                    <li key={b.id} className="disabled">
+                      余板 #{b.id}：{b.w} × {b.h} mm（停用）
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
           <div>
             <h3>板件清单（{state.parts.filter((p) => p.claimed).length}/{state.parts.length} 已领）</h3>
@@ -265,6 +308,129 @@ export function Workshop({ state, onChange, onReset }: Props) {
         </div>
         <LogPanel state={state} />
       </div>
+    </div>
+  );
+}
+
+interface DefectPanelProps {
+  state: AppState;
+  onChange: (s: AppState) => void;
+  returned: ReturnType<typeof returnedClaims>;
+  disabled: ReturnType<typeof disabledBoards>;
+}
+
+function DefectPanel({ state, onChange, returned, disabled }: DefectPanelProps) {
+  const [x1, setX1] = useState('');
+  const [y1, setY1] = useState('');
+  const [x2, setX2] = useState('');
+  const [y2, setY2] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const submit = () => {
+    setError('');
+    setNotice('');
+    const nums = [x1, y1, x2, y2].map((v) => (v.trim() === '' ? Number.NaN : Number(v)));
+    if (nums.some((n) => !Number.isInteger(n))) {
+      setError('四个坐标都必须填写整数毫米。');
+      return;
+    }
+    try {
+      const [a, b, c, d] = nums;
+      const result = registerDefect(state, { x1: a, y1: b, x2: c, y2: d });
+      onChange(result.state);
+      const bits: string[] = [];
+      if (result.disabledBoardIds.length > 0) bits.push(`停用余板 ${result.disabledBoardIds.map((id) => `#${id}`).join('、')}`);
+      if (result.returnedClaims.length > 0) {
+        bits.push(
+          `退回 ${result.returnedClaims.map((r) => `原余板#${r.boardId} ${r.partName}`).join('、')}`,
+        );
+        bits.push('相应板件已恢复待领，工作台重新打开');
+      }
+      setNotice(bits.length > 0 ? `瑕疵已登记：${bits.join('；')}。` : '瑕疵已登记：没有余板或已领板件与之重叠。');
+      setX1('');
+      setY1('');
+      setX2('');
+      setY2('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <div className="card" id="defect-panel">
+      <h2>四、登记原板瑕疵</h2>
+      <p className="hint">
+        以原板左下角为原点，填写瑕疵矩形左下角 (x1, y1) 与右上角 (x2, y2)，整毫米。只受理完整落在原板
+        {state.originalW}×{state.originalH} mm 内、且有面积的矩形。按每块余板与已领板在原板上的实际位置判断，
+        重叠面积大于 0 才算受损；受损余板退出实切、领板和刻度计算，受损已领板列入退回清单、板件恢复待领。
+      </p>
+      <div className="form-grid defect-form">
+        <label>
+          左下角 x1
+          <input type="number" step={1} min={0} max={state.originalW} value={x1} onChange={(e) => setX1(e.target.value)} />
+        </label>
+        <label>
+          左下角 y1
+          <input type="number" step={1} min={0} max={state.originalH} value={y1} onChange={(e) => setY1(e.target.value)} />
+        </label>
+        <label>
+          右上角 x2
+          <input type="number" step={1} min={0} max={state.originalW} value={x2} onChange={(e) => setX2(e.target.value)} />
+        </label>
+        <label>
+          右上角 y2
+          <input type="number" step={1} min={0} max={state.originalH} value={y2} onChange={(e) => setY2(e.target.value)} />
+        </label>
+        <div className="register-actions">
+          <button className="btn btn-primary" onClick={submit}>
+            登记瑕疵并处置
+          </button>
+        </div>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {notice && <p className="notice">{notice}</p>}
+
+      {state.defects.length > 0 && (
+        <div className="defect-lists">
+          <div>
+            <h3>已登记瑕疵（{state.defects.length} 处）</h3>
+            <ul className="plain-list">
+              {state.defects.map((d) => (
+                <li key={d.id}>
+                  瑕疵 #{d.id}：({d.x1},{d.y1})–({d.x2},{d.y2})，面积 {(d.x2 - d.x1) * (d.y2 - d.y1)} mm²
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3>退回清单（{returned.length} 件坏料）</h3>
+            {returned.length === 0 ? (
+              <p className="empty">暂无已领板件被瑕疵退回。</p>
+            ) : (
+              <ul className="plain-list">
+                {returned.map((c) => (
+                  <li key={c.id} className="returned">
+                    原余板 #{c.boardId} · 板件 {c.partName}：位置 ({c.x},{c.y})，{c.w}×{c.h} mm（坏料停用，由瑕疵 #{c.returnedBy} 退回）
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {disabled.length > 0 && (
+            <div>
+              <h3>已停用余板（{disabled.length} 块）</h3>
+              <ul className="plain-list">
+                {disabled.map((b) => (
+                  <li key={b.id} className="disabled">
+                    余板 #{b.id}：{b.w} × {b.h} mm，原板位置 ({b.x},{b.y})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

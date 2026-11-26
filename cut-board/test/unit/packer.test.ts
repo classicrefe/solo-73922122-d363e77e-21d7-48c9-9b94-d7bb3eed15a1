@@ -82,11 +82,15 @@ describe('Packer 基础排料', () => {
     expect(p.feasible({ w: 1200, h: 600 }, 0b11)).toBe(false);
     expect(isStillFeasible({
       kerf: 0,
-      boards: [{ id: 1, w: 1200, h: 600 }],
+      originalW: 1200,
+      originalH: 600,
+      boards: [{ id: 1, w: 1200, h: 600, x: 0, y: 0, disabled: false }],
       parts: parts([
         [600, 600],
         [601, 1],
       ]),
+      defects: [],
+      claims: [],
       log: [],
       completed: false,
     })).toBe(false);

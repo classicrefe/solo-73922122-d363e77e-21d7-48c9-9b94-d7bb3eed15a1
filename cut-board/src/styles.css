@@ -318,6 +318,34 @@ select:focus {
   text-decoration: line-through;
 }
 
+.plain-list .disabled {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.plain-list .returned {
+  color: var(--red);
+}
+
+.notice {
+  color: var(--green);
+  font-size: 13px;
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+.defect-form {
+  align-items: end;
+}
+
+.defect-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
 .log {
   margin-top: 16px;
   border-top: 1px solid var(--border);
