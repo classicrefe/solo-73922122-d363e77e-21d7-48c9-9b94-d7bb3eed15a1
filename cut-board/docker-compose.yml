@@ -1,0 +1,10 @@
+services:
+  cut-board:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cut-board:latest
+    container_name: cut-board-web
+    ports:
+      - "8080:80"
+    restart: unless-stopped
